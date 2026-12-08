@@ -72,7 +72,7 @@ def parse_process_names(value: str) -> list[str]:
         if not name.lower().endswith(".exe"):
             raise V2PathError(f"Process entry must end in .exe: {name}")
         basename = Path(name).name.casefold()
-        if basename in {"secondnet.exe", "v2path.exe", "xray.exe"}:
+        if basename in {"secondnet.exe", "v2path.exe", "xray.exe", "sing-box.exe"}:
             raise V2PathError(f"{basename} cannot be tunneled because that would create a proxy loop.")
         key = name.casefold()
         if key not in seen:

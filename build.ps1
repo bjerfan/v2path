@@ -1,8 +1,14 @@
 param([switch]$Preview)
 $ErrorActionPreference = 'Stop'
 $project = $PSScriptRoot
+$requiredHysteriaFiles = @('sing-box.exe', 'libcronet.dll', 'SING-BOX-LICENSE.txt')
+foreach ($file in $requiredHysteriaFiles) {
+    if (-not (Test-Path -LiteralPath (Join-Path $project "tools\$file") -PathType Leaf)) {
+        throw "Hysteria runtime is incomplete: tools\$file is missing. See BUILDING.md."
+    }
+}
 $outputRoot = if ($Preview) { Join-Path $project 'local-preview' } else { $project }
-$archiveName = if ($Preview) { 'V2Path-clipboard-preview.zip' } else { 'V2Path-V3.2.9.zip' }
+$archiveName = if ($Preview) { 'V2Path-clipboard-preview.zip' } else { 'V2Path-V3.3.0.zip' }
 $python = (Get-Command python).Source
 $pythonDirectory = Split-Path $python
 $previousPath = $env:PATH

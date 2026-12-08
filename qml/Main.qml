@@ -265,9 +265,9 @@ ApplicationWindow {
                             text: "Import from clipboard"
                             Layout.fillWidth: true; enabled: root.idle
                             onClicked: bridge.action("clipboard")
-                            Accessible.description: "Import raw VLESS, VMess, or Trojan links from the clipboard. Shortcut: Control+V."
+                            Accessible.description: "Import raw VLESS, VMess, Trojan, or Hysteria links from the clipboard. Shortcut: Control+V."
                         }
-                        Hint { text: "Ctrl+V · VLESS / VMess / Trojan"; Layout.fillWidth: true }
+                        Hint { text: "Ctrl+V · VLESS / VMess / Trojan / Hysteria"; Layout.fillWidth: true }
                         Rectangle {
                             Layout.fillWidth: true; Layout.fillHeight: true
                             color: "#121519"; radius: 8

@@ -1,4 +1,10 @@
-# V2Path v3.2.9
+# V2Path v3.3.0
+
+- Added Hysteria 1 (`hysteria://`) and Hysteria 2 (`hysteria2://` and `hy2://`) raw share-link import from the clipboard.
+- Hysteria profiles use bundled sing-box; existing VLESS, VMess, and Trojan profiles continue to use Xray. Both keep the selected network interface, per-app TCP/UDP routing, VPN SOCKS5 10807 and direct SOCKS5 10809.
+- Hysteria 1 links must include `upmbps` and `downmbps`. Unsupported security options are rejected rather than silently ignored.
+
+## v3.2.9
 
 - The live log now retains only the latest 300 lines and redraws at most four times per second. This reduces UI stutter during bursts of traffic.
 - Routine Xray info-level traffic messages are disabled by default; warnings and errors remain visible.
@@ -29,6 +35,6 @@
 
 Important: configure Proxifier to bypass applications routed by V2Path, including matching catch-all rules. V2Path does not modify Proxifier profiles. Do not let both tools intercept the same application's TCP traffic.
 
-Extract V2Path-V3.2.9.zip completely and run V2Path.exe. Keep _internal beside it. Exit older versions from the tray before starting this version. Update clients using the old VPN SOCKS5 port to 10807.
+Extract V2Path-V3.3.0.zip completely and run V2Path.exe. Keep _internal beside it. Exit older versions from the tray before starting this version. Update clients using the old VPN SOCKS5 port to 10807.
 
 Made with ❤️ by ZzeK.

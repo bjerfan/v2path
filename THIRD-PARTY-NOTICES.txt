@@ -5,6 +5,12 @@ Xray-core 26.3.27
 License: Mozilla Public License 2.0, included as licenses/XRAY-MPL-2.0.txt.
 Unmodified source: https://github.com/XTLS/Xray-core/tree/v26.3.27
 
+sing-box 1.14.8 Windows x64 (Hysteria 1 and 2 runtime)
+License: GNU General Public License, version 3 or later, included as
+licenses/GPL-3.0.txt and tools/SING-BOX-LICENSE.txt.
+Unmodified source: https://github.com/SagerNet/sing-box/tree/v1.14.8
+The executable and its companion libcronet.dll are distributed unchanged.
+
 Wintun 0.14.1 prebuilt signed DLL
 License: Wintun prebuilt binary license, included as licenses/WINTUN-LICENSE.txt.
 Upstream: https://www.wintun.net/

@@ -15,6 +15,13 @@ SHA-256 against `SHA256SUMS.txt`, and copy the contents of
 `V2Path/_internal/tools/` into this checkout's `tools/` directory. Keep the
 bundled licenses and ProxiFyre source archive with those components.
 
+For Hysteria 1 and 2 support, also download the official
+`sing-box-1.14.8-windows-amd64.zip` asset from the
+[sing-box v1.14.8 release](https://github.com/SagerNet/sing-box/releases/tag/v1.14.8).
+Verify SHA-256 `2d92eebbfe43cba7830eabac506309a97bf7ba6b2e8ba54543dc49baf3fb84f6`,
+then copy `sing-box.exe` and `libcronet.dll` into `tools/`, and copy the
+upstream `LICENSE` as `tools/SING-BOX-LICENSE.txt`.
+
 ```powershell
 python -m unittest discover -s tests -v
 powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1

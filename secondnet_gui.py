@@ -25,7 +25,7 @@ import legacy_engine as legacy
 import windows_taskbar
 from profile_import import clipboard_links, profile_details
 
-VERSION = "3.2.9"
+VERSION = "3.3.0"
 MAX_LOG_ROWS = 300
 LOG_FLUSH_INTERVAL = 0.25
 DEFAULT_PROCESSES = "Discord.exe, Update.exe, discordptb.exe, VencordInstaller.exe"
@@ -375,7 +375,7 @@ class Controller(QObject):
                 if value == "running":
                     logs.append("Connected. Local proxy listeners are ready.")
             elif kind == "exit":
-                logs.append(f"Xray stopped unexpectedly with exit code {value}." if value and not self.stop_requested.is_set() else "V2Path stopped.")
+                logs.append(f"VPN core stopped unexpectedly with exit code {value}." if value and not self.stop_requested.is_set() else "V2Path stopped.")
                 self._set_state("idle")
             elif kind == "error":
                 logs.append(f"ERROR: {value}")
@@ -462,7 +462,7 @@ class Controller(QObject):
                 self._refresh_config_choices(record["id"])
                 imported = True
             except (secondnet.V2PathError, ValueError, TypeError, OSError):
-                self._append_log("Clipboard import failed: invalid VLESS, VMess, or Trojan configuration.")
+                self._append_log("Clipboard import failed: invalid VLESS, VMess, Trojan, or Hysteria configuration.")
         return imported
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:

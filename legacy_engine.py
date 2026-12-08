@@ -23,6 +23,7 @@ import pystray
 from tkinter import filedialog, messagebox
 
 import secondnet
+import hysteria_support
 
 
 GUI_VERSION = "2.2.2"
@@ -31,6 +32,7 @@ CONFIG_DIR = DATA_DIR / "configs"
 LIBRARY_PATH = CONFIG_DIR / "library.json"
 SETTINGS_PATH = DATA_DIR / "runtime" / "gui-settings.json"
 GENERATED_CONFIG = DATA_DIR / "runtime" / "gui-config.json"
+HYSTERIA_CONFIG = DATA_DIR / "runtime" / "gui-hysteria.json"
 VALIDATION_CONFIG = DATA_DIR / "runtime" / "gui-validation.json"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -247,8 +249,10 @@ class ConfigLibrary:
 
     def add_link(self, link: str) -> dict[str, str]:
         link = link.strip()
-        config = secondnet.load_source(link)
-        del config
+        if hysteria_support.is_hysteria_link(link):
+            hysteria_support.parse_link(link)
+        else:
+            secondnet.load_source(link)
         parsed = urllib.parse.urlsplit(link)
         label = urllib.parse.unquote(parsed.fragment).strip() or parsed.hostname or parsed.scheme.upper()
         record = {"id": uuid.uuid4().hex, "name": self.unique_name(label), "type": "link", "value": link}
@@ -1548,29 +1552,47 @@ class V2PathGUI(ctk.CTk):
         socks: int, direct_socks: int, mode: str, process_names: list[str],
     ) -> None:
         try:
-            source = secondnet.load_source(self.library.source(record))
+            source_value = self.library.source(record)
+            is_hysteria = hysteria_support.is_hysteria_link(source_value)
             bind_address = secondnet.adapter_ipv4_address(adapter)
             direct_interface = secondnet.get_default_ipv4_interface_name() if mode == MODE_TUN else None
-            config, outbound_tag = secondnet.build_config(
-                source, str(adapter["name"]), socks, 0,
-                force_processes=process_names if mode == MODE_TUN else None,
-                direct_interface_name=direct_interface,
-            )
-            log_config = config.setdefault("log", {})
-            if isinstance(log_config, dict):
-                log_config["loglevel"] = "warning"
-            secondnet.write_config(config, GENERATED_CONFIG)
+            if is_hysteria:
+                if mode == MODE_TUN:
+                    raise secondnet.V2PathError("Hysteria profiles currently support per-app routing, not Xray TUN mode.")
+                config = hysteria_support.build_config(hysteria_support.parse_link(source_value), adapter, socks)
+                outbound_tag = "secondnet-vpn"
+                engine = hysteria_support.find_sing_box()
+                if engine is None:
+                    raise secondnet.V2PathError("Bundled Hysteria runtime is missing. Re-extract the complete V2Path ZIP.")
+                validation_path = HYSTERIA_CONFIG
+                validation_command = [str(engine), "check", "-c", str(validation_path)]
+                run_command = [str(engine), "run", "-c", str(validation_path)]
+                engine_name = "Hysteria runtime"
+            else:
+                source = secondnet.load_source(source_value)
+                config, outbound_tag = secondnet.build_config(
+                    source, str(adapter["name"]), socks, 0,
+                    force_processes=process_names if mode == MODE_TUN else None,
+                    direct_interface_name=direct_interface,
+                )
+                log_config = config.setdefault("log", {})
+                if isinstance(log_config, dict):
+                    log_config["loglevel"] = "warning"
+                validation_path = GENERATED_CONFIG
+                engine = secondnet.find_xray(None)
+                if engine is None:
+                    raise secondnet.V2PathError("Bundled Xray runtime is missing. Re-extract the complete V2Path ZIP.")
+                validation_command = [str(engine), "run", "-test", "-config", str(validation_path)]
+                run_command = [str(engine), "run", "-config", str(GENERATED_CONFIG)]
+                engine_name = "Xray"
+            secondnet.write_config(config, validation_path)
             secondnet.check_ports([socks, direct_socks])
-            xray = secondnet.find_xray(None)
-            if xray is None:
-                raise secondnet.V2PathError("Bundled Xray runtime is missing. Re-extract the complete V2Path ZIP.")
             node = secondnet.find_node()
             direct_script = secondnet.find_direct_socks_script()
             if node is None or direct_script is None:
                 raise secondnet.V2PathError(
                     "The bundled Node.js direct-proxy runtime is missing. Re-extract the complete V2Path ZIP."
                 )
-            validation_path = GENERATED_CONFIG
             if mode == MODE_TUN:
                 validation_config, _ = secondnet.build_config(
                     source, str(adapter["name"]), socks, 0,
@@ -1580,13 +1602,14 @@ class V2PathGUI(ctk.CTk):
                     validation_log["loglevel"] = "warning"
                 secondnet.write_config(validation_config, VALIDATION_CONFIG)
                 validation_path = VALIDATION_CONFIG
+                validation_command = [str(engine), "run", "-test", "-config", str(validation_path)]
             validation = subprocess.run(
-                [str(xray), "run", "-test", "-config", str(validation_path)],
+                validation_command,
                 capture_output=True, text=True, creationflags=CREATE_NO_WINDOW,
             )
             if validation.returncode:
                 detail = (validation.stderr or validation.stdout).strip()
-                raise secondnet.V2PathError(f"Xray rejected the generated config:\n{detail}")
+                raise secondnet.V2PathError(f"{engine_name} rejected the generated config:\n{detail}")
             if self.stop_requested.is_set():
                 self.events.put(("state", "idle"))
                 return
@@ -1640,11 +1663,11 @@ class V2PathGUI(ctk.CTk):
                 f"{adapter['name']} ({bind_address}).",
             ))
             if direct_process.poll() is not None or self.stop_requested.is_set():
-                raise secondnet.V2PathError("Direct SOCKS5 stopped before Xray could start.")
+                raise secondnet.V2PathError(f"Direct SOCKS5 stopped before {engine_name} could start.")
             if direct_interface:
                 self.events.put(("log", f"Non-selected TUN traffic is bound direct to {direct_interface}."))
             process = subprocess.Popen(
-                [str(xray), "run", "-config", str(GENERATED_CONFIG)],
+                run_command,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                 errors="replace", bufsize=1, creationflags=CREATE_NO_WINDOW,
             )
@@ -1702,7 +1725,7 @@ class V2PathGUI(ctk.CTk):
                     else:
                         raise secondnet.V2PathError("Timed out waiting for the local SOCKS5 listener.")
                     if process.poll() is not None:
-                        raise secondnet.V2PathError("Xray stopped before Discord routing could start.")
+                        raise secondnet.V2PathError(f"{engine_name} stopped before per-app routing could start.")
                     helper = secondnet.prepare_proxifyre(process_names, socks)
                     helper_version = secondnet.windows_file_version(helper)
                     if helper_version:
