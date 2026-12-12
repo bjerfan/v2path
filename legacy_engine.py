@@ -248,7 +248,7 @@ class ConfigLibrary:
         self.save()
         return record
 
-    def add_link(self, link: str) -> dict[str, str]:
+    def add_link(self, link: str, *, save=True) -> dict[str, str]:
         link = link.strip()
         if hysteria_support.is_hysteria_link(link):
             hysteria_support.parse_link(link)
@@ -258,8 +258,31 @@ class ConfigLibrary:
         label = urllib.parse.unquote(parsed.fragment).strip() or parsed.hostname or parsed.scheme.upper()
         record = {"id": uuid.uuid4().hex, "name": self.unique_name(label), "type": "link", "value": link}
         self.records.append(record)
-        self.save()
+        if save:
+            self.save()
         return record
+
+    def add_subscription(self, links):
+        known = {r.get("value") for r in self.records if r.get("type") == "link"}
+        start = len(self.records)
+        skipped = duplicates = 0
+        for link in links:
+            if link in known:
+                duplicates += 1
+                continue
+            try:
+                self.add_link(link, save=False)
+                known.add(link)
+            except (secondnet.V2PathError, ValueError, TypeError, KeyError, AttributeError, IndexError, UnicodeError):
+                skipped += 1
+        added = self.records[start:]
+        if added:
+            try:
+                self.save()
+            except OSError:
+                del self.records[start:]
+                raise
+        return added, duplicates, skipped
 
     def remove(self, record_id: str) -> None:
         match = next((record for record in self.records if record.get("id") == record_id), None)

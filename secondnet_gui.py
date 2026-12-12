@@ -20,12 +20,13 @@ from PySide6.QtQuick import QQuickWindow, QSGRendererInterface
 
 import secondnet
 import discord_hosts
+import subscriptions
 import update_check
 import legacy_engine as legacy
 import windows_taskbar
 from profile_import import clipboard_links, profile_details
 
-VERSION = "3.4.0"
+VERSION = "3.5.0"
 MAX_LOG_ROWS = 300
 LOG_FLUSH_INTERVAL = 0.25
 DEFAULT_PROCESSES = "Discord.exe, Update.exe, discordptb.exe, VencordInstaller.exe"
@@ -216,6 +217,7 @@ class Controller(QObject):
         self.record_by_id = {}
         self.selected_config_id = ""
         self.switch_pending = False
+        self.subscription_busy = False
         self.events = queue.Queue()
         self.process = None
         self.direct_proxy_process = None
@@ -373,6 +375,20 @@ class Controller(QObject):
                 break
             if kind == "log":
                 logs.append(str(value))
+            elif kind == "subscription":
+                self.subscription_busy = False
+                if value is None:
+                    logs.append("Subscription import failed. Check the URL, connection, and feed format (plain text or Base64 share links).")
+                elif self.app_state != "idle":
+                    logs.append("Subscription import cancelled because the VPN is no longer idle. Paste again when disconnected.")
+                else:
+                    try:
+                        added, duplicates, skipped = self.library.add_subscription(value)
+                        if added:
+                            self._refresh_config_choices(added[0]["id"])
+                        logs.append(f"Subscription: {len(added)} imported, {duplicates} already saved, {skipped} invalid.")
+                    except OSError:
+                        logs.append("Subscription import failed: could not save the profile library.")
             elif kind == "state":
                 self._set_state(str(value))
                 if value == "running":
@@ -465,8 +481,22 @@ class Controller(QObject):
     def importClipboard(self) -> bool:
         if self.app_state != "idle" or self.preview:
             return False
+        text = self.application.clipboard().text()
+        url = subscriptions.subscription_url(text)
+        if url:
+            if not self.subscription_busy:
+                self.subscription_busy = True
+                self._append_log("Downloading subscription…")
+                def download():
+                    try:
+                        links = subscriptions.fetch(url)
+                    except Exception:
+                        links = None
+                    self.events.put(("subscription", links))
+                threading.Thread(target=download, daemon=True).start()
+            return True
         imported = False
-        for link in clipboard_links(self.application.clipboard().text()):
+        for link in clipboard_links(text):
             try:
                 record = next((r for r in self.library.records if r.get("type") == "link" and r.get("value") == link), None)
                 if record is None:
@@ -482,7 +512,7 @@ class Controller(QObject):
         if (event.type() == QEvent.KeyPress and event.matches(QKeySequence.Paste)
                 and self.app_state == "idle" and not self.preview
                 and self.window is not None and self.application.focusWindow() == self.window
-                and clipboard_links(self.application.clipboard().text())):
+                and (clipboard_links(self.application.clipboard().text()) or subscriptions.subscription_url(self.application.clipboard().text()))):
             self.importClipboard()
             return True
         return super().eventFilter(watched, event)

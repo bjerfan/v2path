@@ -19,13 +19,31 @@ class ClipboardTests(unittest.TestCase):
     def test_raw_links_deduplicate_and_ignore_subscription_lines(self):
         self.assertEqual(clipboard_links(f"\ufeff{VLESS}\nhttps://example.com/sub\n{TROJAN}\n{VLESS}"), [VLESS, TROJAN])
 
-    def test_controller_ignores_subscription_without_loading_or_fetching_it(self):
-        owner = Mock(app_state="idle", preview=False)
+    def test_controller_fetches_subscription_on_worker(self):
+        owner = Mock(app_state="idle", preview=False, subscription_busy=False)
         owner.application.clipboard.return_value.text.return_value = "https://example.com/sub"
-        with patch("secondnet.load_source") as loader:
-            self.assertFalse(ui.Controller.importClipboard(owner))
-            loader.assert_not_called()
-            owner.library.add_link.assert_not_called()
+        with patch("threading.Thread") as thread, patch("subscriptions.fetch", return_value=[VLESS]):
+            self.assertTrue(ui.Controller.importClipboard(owner))
+            thread.call_args.kwargs["target"]()
+            owner.events.put.assert_called_once_with(("subscription", [VLESS]))
+
+    def test_subscription_formats_and_limits(self):
+        from subscriptions import decode_feed, LIMIT
+        data = (VLESS + "\n" + TROJAN + "\n" + VLESS + "\nhttps://example.com/nested").encode()
+        for raw in (data, base64.b64encode(data), base64.urlsafe_b64encode(data).rstrip(b"=")):
+            self.assertEqual(decode_feed(raw), [VLESS, TROJAN])
+        for raw in (b"<html>not a feed</html>", b"a" * (LIMIT+1)):
+            with self.assertRaises(ValueError):
+                decode_feed(raw)
+
+    def test_batch_keeps_valid_profiles_and_saves_once(self):
+        from legacy_engine import ConfigLibrary
+        library = ConfigLibrary.__new__(ConfigLibrary)
+        library.records = []
+        with patch.object(library, "save") as save:
+            added, duplicate, skipped = library.add_subscription([VLESS, "vless://invalid", TROJAN, VLESS])
+            self.assertEqual((len(added), duplicate, skipped), (2, 1, 1))
+            save.assert_called_once()
 
     def test_controller_import_select_and_duplicate(self):
         owner = Mock(app_state="idle", preview=False)

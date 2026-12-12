@@ -6,7 +6,7 @@ $toolArgs = @(Get-ChildItem -LiteralPath "$project\tools" | Where-Object { $_.Na
     if ($_.PSIsContainer) { "$($_.FullName);tools/$($_.Name)" } else { "$($_.FullName);tools" }
 })
 $outputRoot = if ($Preview) { Join-Path $project 'local-preview' } else { $project }
-$archiveName = if ($Preview) { 'V2Path-clipboard-preview.zip' } else { 'V2Path-V3.4.0.zip' }
+$archiveName = if ($Preview) { 'V2Path-clipboard-preview.zip' } else { 'V2Path-V3.5.0.zip' }
 $python = (Get-Command python).Source
 $pythonDirectory = Split-Path $python
 $previousPath = $env:PATH

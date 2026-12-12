@@ -265,9 +265,9 @@ ApplicationWindow {
                             text: "Import from clipboard"
                             Layout.fillWidth: true; enabled: root.idle
                             onClicked: bridge.action("clipboard")
-                            Accessible.description: "Import raw VLESS, VMess, Trojan, or Hysteria links from the clipboard. Shortcut: Control+V."
+                            Accessible.description: "Import share links or an HTTPS subscription from the clipboard. Shortcut: Control+V."
                         }
-                        Hint { text: "Ctrl+V · VLESS / VMess / Trojan / Hysteria"; Layout.fillWidth: true }
+                        Hint { text: "Ctrl+V · Share links or HTTPS subscription"; Layout.fillWidth: true }
                         Rectangle {
                             Layout.fillWidth: true; Layout.fillHeight: true
                             color: "#121519"; radius: 8
@@ -306,7 +306,7 @@ ApplicationWindow {
                                     ToolTip.visible: hovered
                                     ToolTip.text: profileName + "\n" + profileEndpoint + "\n" + profileKind
                                 }
-                                Hint { anchors.centerIn: parent; visible: profiles.count === 0; text: "Copy a raw config link, then press Ctrl+V.\nSubscription links are ignored."; horizontalAlignment: Text.AlignHCenter; width: parent.width - 20; wrapMode: Text.WordWrap }
+                                Hint { anchors.centerIn: parent; visible: profiles.count === 0; text: "Copy a share link or subscription URL,\nthen press Ctrl+V."; horizontalAlignment: Text.AlignHCenter; width: parent.width - 20; wrapMode: Text.WordWrap }
                             }
                         }
                         RowLayout {

@@ -1,3 +1,9 @@
+# V2Path v3.5.0
+
+While disconnected, paste an HTTPS subscription URL with Ctrl+V or choose **Import from clipboard**. V2Path extracts supported profiles from plain-text and Base64 feeds. Paste again to add new links; duplicates are skipped and existing profiles are kept.
+
+Exit the previous version from the tray, extract V2Path-V3.5.0.zip, and run V2Path.exe with its _internal folder beside it.
+
 # V2Path v3.4.0
 
 - Switch between saved profiles while connected. New connections use the selected profile; existing sessions and the direct SOCKS5 listener stay up.
