@@ -1,0 +1,15 @@
+{
+  "log": {"loglevel": "warning"},
+  "inbounds": [{"tag": "secondnet-socks", "listen": "127.0.0.1", "port": 10807, "protocol": "socks", "settings": {"udp": true}}],
+  "outbounds": [{
+    "tag": "secondnet-vpn",
+    "protocol": "hysteria",
+    "settings": {"version": 2, "address": "example.com", "port": 443},
+    "streamSettings": {
+      "network": "hysteria", "security": "tls",
+      "hysteriaSettings": {"version": 2, "auth": "test-password"},
+      "tlsSettings": {"serverName": "example.com"},
+      "sockopt": {"interface": "Wi-Fi"}
+    }
+  }]
+}

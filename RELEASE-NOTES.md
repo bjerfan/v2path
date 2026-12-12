@@ -1,3 +1,11 @@
+# V2Path v3.4.0
+
+- Switch between saved profiles while connected. New connections use the selected profile; existing sessions and the direct SOCKS5 listener stay up.
+- Xray-core handles VLESS, VMess, Trojan and Hysteria 2. Hysteria 1 and sing-box are no longer included.
+- TLS profiles support Verify Peer Cert By Name (`vcn` or `verifyPeerCertByName`) independently of SNI.
+
+Exit the previous version from the tray, extract V2Path-V3.4.0.zip, and run V2Path.exe with its _internal folder beside it.
+
 # V2Path v3.3.0
 
 - Added Hysteria 1 (`hysteria://`) and Hysteria 2 (`hysteria2://` and `hy2://`) raw share-link import from the clipboard.

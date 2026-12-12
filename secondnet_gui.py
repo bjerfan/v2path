@@ -25,7 +25,7 @@ import legacy_engine as legacy
 import windows_taskbar
 from profile_import import clipboard_links, profile_details
 
-VERSION = "3.3.0"
+VERSION = "3.4.0"
 MAX_LOG_ROWS = 300
 LOG_FLUSH_INTERVAL = 0.25
 DEFAULT_PROCESSES = "Discord.exe, Update.exe, discordptb.exe, VencordInstaller.exe"
@@ -215,6 +215,7 @@ class Controller(QObject):
         self.adapter_by_label = {}
         self.record_by_id = {}
         self.selected_config_id = ""
+        self.switch_pending = False
         self.events = queue.Queue()
         self.process = None
         self.direct_proxy_process = None
@@ -328,7 +329,7 @@ class Controller(QObject):
             {"profileId": r["id"], "profileName": r["name"],
              "profileEndpoint": profile_details(self.library.source(r) if not self.preview else r["value"])[0],
              "profileKind": profile_details(self.library.source(r) if not self.preview else r["value"])[1],
-             "isSelected": r["id"] == self.selected_config_id, "isEnabled": self.app_state == "idle"}
+             "isSelected": r["id"] == self.selected_config_id, "isEnabled": self.app_state in {"idle", "running"} and not self.switch_pending}
             for r in self.library.records
         ])
         self.schedule_publish()
@@ -338,6 +339,8 @@ class Controller(QObject):
 
     def _set_state(self, state: str) -> None:
         self.app_state = state
+        if state == "idle":
+            self.switch_pending = False
         self._render_config_list()
         self._refresh_tray()
         self.schedule_publish()
@@ -377,6 +380,16 @@ class Controller(QObject):
             elif kind == "exit":
                 logs.append(f"VPN core stopped unexpectedly with exit code {value}." if value and not self.stop_requested.is_set() else "V2Path stopped.")
                 self._set_state("idle")
+            elif kind == "profile_switch":
+                session, profile_id, error = value
+                if session is getattr(self, "live_profiles", None):
+                    self.switch_pending = False
+                    if self.app_state == "running" and not error:
+                        self._select_config(profile_id)
+                        logs.append("Switched VPN profile. New connections use the selected profile.")
+                    elif error:
+                        logs.append("Profile switch failed: " + error)
+                    self._render_config_list()
             elif kind == "error":
                 logs.append(f"ERROR: {value}")
                 if not self.closing:
@@ -519,8 +532,24 @@ class Controller(QObject):
 
     @Slot(str)
     def selectProfile(self, profile_id: str) -> None:
-        if self.app_state == "idle":
+        if self.app_state == "idle" or (self.preview and self.app_state == "running"):
             self._select_config(profile_id, persist=not self.preview)
+        elif self.app_state == "running" and not self.switch_pending and profile_id != self.selected_config_id:
+            record = self.record_by_id.get(profile_id)
+            if not record:
+                return
+            source = self.library.source(record)
+            session = self.live_profiles
+            self.switch_pending = True
+            self._render_config_list()
+            def work():
+                error = ""
+                try:
+                    session.switch(profile_id, source)
+                except Exception as exc:
+                    error = str(exc)
+                self.events.put(("profile_switch", (session, profile_id, error)))
+            threading.Thread(target=work, daemon=True).start()
 
     @Slot(str)
     def action(self, name: str) -> None:

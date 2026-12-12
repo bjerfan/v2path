@@ -638,11 +638,23 @@ def _network_settings(query: dict[str, list[str]]) -> tuple[str, dict[str, objec
     return network, extra
 
 
+def apply_peer_names(tls: dict, value: str) -> None:
+    names = [name.strip() for name in value.split(",")]
+    if not all(names):
+        raise V2PathError("Verify Peer Cert By Name contains an empty certificate name.")
+    if tls.get("allowInsecure"):
+        raise V2PathError("Verify Peer Cert By Name cannot be combined with insecure TLS.")
+    tls["verifyPeerCertByName"] = ",".join(names)
+
+
 def _stream_settings(query: dict[str, list[str]]) -> dict[str, object]:
     get = lambda name, default="": query.get(name, [default])[-1]
     network, extra = _network_settings(query)
     security = (get("security", "none") or "none").lower()
     stream: dict[str, object] = {"network": network, "security": security, **extra}
+    names = get("verifyPeerCertByName") or get("vcn")
+    if names and security != "tls":
+        raise V2PathError("Verify Peer Cert By Name requires TLS; it does not apply to REALITY or plaintext.")
     if security == "tls":
         tls: dict[str, object] = {}
         if get("sni"):
@@ -653,6 +665,8 @@ def _stream_settings(query: dict[str, list[str]]) -> dict[str, object]:
             tls["alpn"] = [part for part in get("alpn").split(",") if part]
         if get("allowInsecure").lower() in {"1", "true"}:
             tls["allowInsecure"] = True
+        if names:
+            apply_peer_names(tls, names)
         stream["tlsSettings"] = tls
     elif security == "reality":
         reality: dict[str, object] = {}
@@ -677,6 +691,8 @@ def parse_standard_link(link: str) -> dict[str, object]:
     if not parsed.hostname or not parsed.port or not parsed.username:
         raise V2PathError(f"The {scheme.upper()} share link is missing credentials, server, or port.")
     query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+    if scheme == "trojan":
+        query.setdefault("security", ["tls"])
     user = urllib.parse.unquote(parsed.username)
     if scheme == "vless":
         account: dict[str, object] = {
@@ -721,6 +737,7 @@ def parse_vmess_link(link: str) -> dict[str, object]:
         "sni": [str(data.get("sni", ""))],
         "fp": [str(data.get("fp", ""))],
         "alpn": [str(data.get("alpn", ""))],
+        "verifyPeerCertByName": [str(data.get("verifyPeerCertByName") or data.get("vcn") or "")],
         "headerType": [str(data.get("type", ""))],
     }
     account = {
@@ -744,6 +761,9 @@ def parse_vmess_link(link: str) -> dict[str, object]:
 def load_source(value: str) -> dict[str, object]:
     stripped = value.strip()
     lower = stripped.lower()
+    if lower.startswith(("hysteria://", "hysteria2://", "hy2://")):
+        import hysteria_support
+        return hysteria_support.source_config(hysteria_support.parse_link(stripped))
     if lower.startswith("vmess://"):
         return parse_vmess_link(stripped)
     if lower.startswith(("vless://", "trojan://")):

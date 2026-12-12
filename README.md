@@ -2,6 +2,8 @@
 
 V2Path lets you choose which network interface your applications use for TCP and UDP traffic, including voice calls, screen sharing, and streaming. Select an internet interface and a VPN configuration, then route selected applications through that VPN using the chosen connection.
 
-Import a raw VLESS, VMess, Trojan, Hysteria 1, or Hysteria 2 share link from the clipboard. Hysteria links use the bundled sing-box engine; existing profiles use Xray. Local VPN and direct SOCKS5 proxies remain available on ports 10807 and 10809 by default. Subscription URLs are not imported.
+Import a raw VLESS, VMess, Trojan, or Hysteria 2 share link from the clipboard. All VPN profiles use Xray-core. TLS links accept `vcn` or `verifyPeerCertByName` (comma-separated certificate names), independently of SNI. Local VPN and direct SOCKS5 proxies remain available on ports 10807 and 10809 by default. Subscription URLs are not imported.
+
+While connected, click another imported profile to route new VPN connections through it. Existing connections stay on the original profile until they reconnect. The selected interface and both local SOCKS5 ports remain unchanged.
 
 Made with ❤️ by ZzeK.

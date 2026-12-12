@@ -24,6 +24,7 @@ from tkinter import filedialog, messagebox
 
 import secondnet
 import hysteria_support
+from live_profiles import LiveProfiles
 
 
 GUI_VERSION = "2.2.2"
@@ -1553,38 +1554,26 @@ class V2PathGUI(ctk.CTk):
     ) -> None:
         try:
             source_value = self.library.source(record)
-            is_hysteria = hysteria_support.is_hysteria_link(source_value)
             bind_address = secondnet.adapter_ipv4_address(adapter)
             direct_interface = secondnet.get_default_ipv4_interface_name() if mode == MODE_TUN else None
-            if is_hysteria:
-                if mode == MODE_TUN:
-                    raise secondnet.V2PathError("Hysteria profiles currently support per-app routing, not Xray TUN mode.")
-                config = hysteria_support.build_config(hysteria_support.parse_link(source_value), adapter, socks)
-                outbound_tag = "secondnet-vpn"
-                engine = hysteria_support.find_sing_box()
-                if engine is None:
-                    raise secondnet.V2PathError("Bundled Hysteria runtime is missing. Re-extract the complete V2Path ZIP.")
-                validation_path = HYSTERIA_CONFIG
-                validation_command = [str(engine), "check", "-c", str(validation_path)]
-                run_command = [str(engine), "run", "-c", str(validation_path)]
-                engine_name = "Hysteria runtime"
-            else:
-                source = secondnet.load_source(source_value)
-                config, outbound_tag = secondnet.build_config(
-                    source, str(adapter["name"]), socks, 0,
-                    force_processes=process_names if mode == MODE_TUN else None,
-                    direct_interface_name=direct_interface,
-                )
-                log_config = config.setdefault("log", {})
-                if isinstance(log_config, dict):
-                    log_config["loglevel"] = "warning"
-                validation_path = GENERATED_CONFIG
-                engine = secondnet.find_xray(None)
-                if engine is None:
-                    raise secondnet.V2PathError("Bundled Xray runtime is missing. Re-extract the complete V2Path ZIP.")
-                validation_command = [str(engine), "run", "-test", "-config", str(validation_path)]
-                run_command = [str(engine), "run", "-config", str(GENERATED_CONFIG)]
-                engine_name = "Xray"
+            source = secondnet.load_source(source_value)
+            config, outbound_tag = secondnet.build_config(
+                source, str(adapter["name"]), socks, 0,
+                force_processes=process_names if mode == MODE_TUN else None,
+                direct_interface_name=direct_interface,
+            )
+            log_config = config.setdefault("log", {})
+            if isinstance(log_config, dict):
+                log_config["loglevel"] = "warning"
+            validation_path = GENERATED_CONFIG
+            engine = secondnet.find_xray(None)
+            if engine is None:
+                raise secondnet.V2PathError("Bundled Xray runtime is missing. Re-extract the complete V2Path ZIP.")
+            validation_command = [str(engine), "run", "-test", "-config", str(validation_path)]
+            run_command = [str(engine), "run", "-config", str(GENERATED_CONFIG)]
+            engine_name = "Xray"
+            self.live_profiles = LiveProfiles(engine, str(adapter["name"]), record["id"], outbound_tag, (socks, direct_socks))
+            self.live_profiles.configure(config, outbound_tag)
             secondnet.write_config(config, validation_path)
             secondnet.check_ports([socks, direct_socks])
             node = secondnet.find_node()
