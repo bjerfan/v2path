@@ -1,0 +1,103 @@
+import {ComboBox, LineEdit, CheckBox, ListView, TextEdit, Palette} from "std-widgets.slint";
+component Title inherits Text { color:#edf1f7; font-size:15px; font-weight:600; vertical-alignment:center; }
+component Note inherits Text { color:#adb7c7; font-size:13px; overflow:elide; vertical-alignment:center; }
+component Panel inherits Rectangle { background:#1b1e23; border-color:#30343b; border-width:1px; border-radius:12px; }
+component Action inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled:true;
+    in property <bool> primary:false;
+    in property <bool> active:false;
+    in property <bool> danger:false;
+    callback hit();
+    height:36px; min-width:caption.preferred-width + 28px;horizontal-stretch:0;
+    border-radius:8px; border-width:focus.has-focus ? 2px : 1px;
+    border-color:focus.has-focus ? #edf1f7 : primary ? transparent : #3a404b;
+    opacity:enabled ? 1 : 0.54;
+    background:primary ? (active ? #59d6a0 : #89a1ff) : mouse.has-hover && enabled ? #373e49 : #272d36;
+    animate background {duration:140ms; easing:ease-out;}
+    caption:=Text {text:root.label; color:root.primary ? #101520 : root.danger ? #ffa4a4 : #edf1f7; font-size:13px; font-weight:500; horizontal-alignment:center; vertical-alignment:center;}
+    accessible-role:button; accessible-label:label;
+    focus:=FocusScope {enabled:root.enabled; key-pressed(ev)=>{if(ev.text==Key.Return || ev.text==" "){root.hit();return accept;}return reject;}}
+    mouse:=TouchArea { enabled:root.enabled; mouse-cursor:pointer; clicked=>{focus.focus();root.hit();} }
+}
+export struct Row {name:string, detail:string}
+export component Desktop inherits Window {
+    title:"V2Path 4.0.0"; icon:@image-url("../../assets/secondnet.png");
+    preferred-width:1160px; preferred-height:800px; min-width:980px; min-height:704px;
+    background:#111316; default-font-family:"Segoe UI"; default-font-size:14px;
+    in-out property <bool> connected;
+    in-out property <bool> busy;
+    in-out property <bool> backup;
+    in-out property <bool> fixed;
+    in-out property <bool> restart:true;
+    in-out property <string> apps:"Discord.exe, Update.exe, discordptb.exe, VencordInstaller.exe";
+    in-out property <string> vpn:"10807";
+    in-out property <string> direct:"10809";
+    in-out property <string> logs;
+    in-out property <[string]> adapters;
+    in-out property <[Row]> profiles;
+    in-out property <int> adapter:-1;
+    in-out property <int> selected:-1;
+    property <bool> idle:!connected && !busy;
+    callback action(string);
+    callback choose(int);
+    init=>{Palette.color-scheme = ColorScheme.dark;}
+    forward-focus:keys;
+    keys:=FocusScope{
+    key-pressed(ev)=>{if(ev.modifiers.control && (ev.text=="v" || ev.text=="V") && root.idle){root.action("import");return accept;}return reject;}
+    VerticalLayout {
+        padding:20px;spacing:16px;
+        HorizontalLayout {height:60px;spacing:16px;alignment:stretch;
+            Rectangle{width:40px;Image{source:@image-url("../../assets/secondnet.png");width:40px;height:40px;}}
+            VerticalLayout{alignment:center;spacing:4px;
+                Title{text:"V2Path";font-size:22px;}
+                Note{text:root.selected<0 ? "Choose an interface and a VPN profile" : root.adapters[root.adapter] + "  →  " + root.profiles[root.selected].name;}
+            }
+            Rectangle{width:8px;Rectangle{width:8px;height:8px;border-radius:4px;background:root.connected ? #59d6a0 : #8791a2;}}
+            Title{width:104px;text:root.busy ? "Working…" : root.connected ? "Connected" : "Disconnected";font-size:14px;}
+            Rectangle{width:144px;Action{label:root.connected ? "Disconnect" : "Connect";primary:true;active:root.connected;width:144px;height:44px;enabled:!root.busy;hit=>{root.action("toggle");}}}
+            Rectangle{width:156px;Action{label:"Check for updates";width:156px;enabled:!root.busy;hit=>{root.action("update");}}}
+        }
+        HorizontalLayout {spacing:16px;
+            VerticalLayout{spacing:16px;preferred-width:372px;min-width:340px;max-width:460px;
+                Panel{height:116px;VerticalLayout{padding:16px;spacing:8px;
+                    HorizontalLayout{Title{text:"Internet interface";} Action{label:"Refresh";enabled:root.idle;hit=>{root.action("refresh");}}}
+                    ComboBox{model:root.adapters;current-index <=> root.adapter;enabled:root.idle;}
+                }}
+                Panel{VerticalLayout{padding:16px;spacing:12px;
+                    HorizontalLayout{height:24px;Title{text:"VPN profiles";}Note{text:root.profiles.length+" saved";horizontal-alignment:right;}}
+                    Action{label:"Import from clipboard     Ctrl+V";enabled:root.idle;hit=>{root.action("import");}}
+                    ListView{for item[i] in root.profiles: Rectangle{
+                        height:68px;background:i==root.selected ? #293654 : sel.has-hover ? #242932 : transparent;border-radius:8px;
+                        if i==root.selected:Rectangle{x:0px;width:3px;height:36px;background:#89a1ff;border-radius:2px;}
+                        VerticalLayout{padding:12px;spacing:4px;Title{text:item.name;overflow:elide;font-size:14px;}Note{text:item.detail;}}
+                        sel:=TouchArea{enabled:!root.busy;clicked=>{root.choose(i);}}
+                    }}
+                    HorizontalLayout{spacing:8px;Note{text:"Share link or HTTPS subscription";}Action{label:"Remove";enabled:root.idle && root.selected>=0;hit=>{root.action("remove");}}}
+                }}
+            }
+            VerticalLayout{spacing:12px;
+                Panel{height:156px;VerticalLayout{padding:16px;spacing:8px;
+                    HorizontalLayout{Title{text:"Per-app routing";}Note{text:"TCP and UDP";horizontal-alignment:right;}}
+                    HorizontalLayout{spacing:8px;LineEdit{text <=> root.apps;placeholder-text:"Discord.exe";enabled:root.idle;}Action{label:"Browse .exe";enabled:root.idle;hit=>{root.action("browse");}}Action{label:"Clear";enabled:root.idle;hit=>{root.apps="";}}}
+                    HorizontalLayout{CheckBox{text:"Auto-restart Discord";checked <=> root.restart;}Rectangle{}Action{label:"Restart Discord";enabled:root.connected && !root.busy;hit=>{root.action("restart");}}}
+                }}
+                Panel{height:132px;VerticalLayout{padding:16px;spacing:8px;
+                    Title{text:"Discord DNS · Windows hosts";}
+                    Note{text:root.backup ? "Restore replaces the entire hosts file. Restart Discord after changes." : "Make a backup first, then connect to enable the DNS fix.";}
+                    HorizontalLayout{spacing:8px;Action{label:"Make backup";enabled:!root.busy;hit=>{root.action("backup");}}Action{label:"Restore backup";enabled:root.backup && !root.busy;hit=>{root.action("restore");}}Rectangle{}Action{label:root.fixed ? "Undo DNS fix" : "Fix Discord not opening";danger:true;enabled:root.backup && !root.busy && (root.connected || root.fixed);hit=>{root.action("dns");}}}
+                }}
+                Panel{height:88px;HorizontalLayout{padding:16px;spacing:16px;Title{text:"VPN SOCKS5";font-size:13px;}LineEdit{text <=> root.vpn;enabled:root.idle;}Title{text:"Direct SOCKS5";font-size:13px;}LineEdit{text <=> root.direct;enabled:root.idle;}}}
+                Panel{VerticalLayout{padding:16px;spacing:8px;
+                    HorizontalLayout{spacing:8px;Title{text:"Connection log";}Rectangle{}CheckBox{checked <=> root.follow;text:"Follow";}Action{label:"Copy";width:76px;hit=>{root.action("copy");}}Action{label:"Clear log";width:96px;hit=>{root.logs="";}}}
+                    output:=TextEdit{text:root.logs;read-only:true;font-size:13px;}
+                }}
+            }
+        }
+        HorizontalLayout{height:20px;Note{text:"Made with love by ZzeK";}Note{text:"4.0.0";horizontal-alignment:right;}}
+    }
+    }
+    in-out property <bool> follow:true;
+    changed follow=>{if(follow){output.content-y=min(0px,output.visible-height - output.content-height);}}
+    changed logs=>{if(follow){output.content-y=min(0px,output.visible-height - output.content-height);}}
+}

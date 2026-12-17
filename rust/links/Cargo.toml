@@ -1,0 +1,8 @@
+[package]
+name = "v2path-links"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "../profile-import-rs/src/port.rs"

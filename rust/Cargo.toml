@@ -1,0 +1,32 @@
+[package]
+name = "v2path-engine"
+version = "4.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+tray-icon = {version="0.21",default-features=false}
+windows-sys = {version="0.61",features=["Win32_Foundation","Win32_System_JobObjects","Win32_System_Threading","Win32_Security","Win32_UI_WindowsAndMessaging"]}
+image = { version = "0.25", default-features=false, features=["png"], optional=true }
+arboard = {version="3", default-features=false}
+v2path-links = { path = "links" }
+serde_json = "1"
+base64 = "0.22"
+url = "2"
+percent-encoding = "2"
+slint = { version = "1", default-features = false, features = ["std","backend-winit","renderer-femtovg","compat-1-2"], optional = true }
+
+[profile.dev]
+debug = 0
+
+[lints.rust]
+unexpected_cfgs = {level="warn", check-cfg=['cfg(feature, values("python-module"))']}
+
+[[bin]]
+name = "V2Path"
+path = "src/desktop.rs"
+required-features = ["slint"]
+
+[build-dependencies]
+slint-build = "1"
+winresource = "0.1"
