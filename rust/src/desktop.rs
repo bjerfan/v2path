@@ -229,8 +229,11 @@ fn main() -> Result<()> {
         .map_or(if records.is_empty() { -1 } else { 0 }, |i| i as i32);
     let ui = Desktop::new()?;
     #[cfg(feature = "image")]
-    if std::env::args().any(|a| a == "--snapshot") {
-        ui.set_adapters(model(vec!["Wi-Fi  ·  192.168.70.173".into()]));
+    if std::env::args().any(|a| a == "--snapshot" || a == "--preview") {
+        ui.set_adapters(model(vec![
+            "Wi-Fi  ·  192.168.70.173".into(),
+            "Ethernet  ·  192.168.1.102".into(),
+        ]));
         ui.set_adapter(0);
         ui.set_profiles(model(vec![
             Row {
@@ -244,6 +247,27 @@ fn main() -> Result<()> {
         ]));
         ui.set_selected(0);
         ui.set_logs("Ready to connect".into());
+        if std::env::args().any(|a| a == "--preview") {
+            ui.set_window_title("V2Path — Obsidian preview (offline)".into());
+            let weak = ui.as_weak();
+            ui.on_choose(move |i| {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_selected(i);
+                }
+            });
+            let weak = ui.as_weak();
+            ui.on_action(move |action| {
+                if let Some(ui) = weak.upgrade() {
+                    if action == "toggle" {
+                        ui.set_connected(!ui.get_connected());
+                    }
+                    ui.set_logs("Theme preview only. Your VPN connection is unchanged.".into());
+                }
+            });
+            ui.set_logs("Theme preview only. Your VPN connection is unchanged.".into());
+            ui.run()?;
+            return Ok(());
+        }
         let w = ui.as_weak();
         slint::Timer::single_shot(Duration::from_millis(650), move || {
             if let Some(ui) = w.upgrade() {

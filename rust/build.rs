@@ -5,9 +5,9 @@ fn main() {
         resource
             .set_icon("../assets/secondnet.ico")
             .set("ProductName", "V2Path")
-            .set("FileDescription", "V2Path 4.0.0")
-            .set("FileVersion", "4.0.0.0")
-            .set("ProductVersion", "4.0.0")
+            .set("FileDescription", "V2Path 4.0.1")
+            .set("FileVersion", "4.0.1.0")
+            .set("ProductVersion", "4.0.1")
             .set("CompanyName", "ZzeK");
         // Cargo runs debug test harnesses without a Windows elevation prompt.
         if std::env::var("PROFILE").as_deref() == Ok("release") {

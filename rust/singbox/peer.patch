@@ -1,0 +1,22 @@
+--- a/option/hysteria2.go
++++ b/option/hysteria2.go
+@@ -207,3 +207,4 @@
+ type Hysteria2OutboundOptions struct {
++	VerifyPeerCertByName []string `json:"verify_peer_cert_by_name,omitempty"`
+ 	DialerOptions
+ 	ServerOptions
+--- a/protocol/hysteria2/outbound.go
++++ b/protocol/hysteria2/outbound.go
+@@ -64,5 +64,12 @@
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	if options.VerifyPeerCertByName != nil {
++		// ChromeParrot cannot run a custom VerifyConnection callback.
++		options.DisableChromeParrot = true
++		if err := tls.VerifyPeerNames(tlsConfig, options.VerifyPeerCertByName); err != nil {
++			return nil, err
++		}
++	}
+ 	var salamanderPassword string
+ 	var geckoPassword string

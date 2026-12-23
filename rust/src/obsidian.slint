@@ -1,0 +1,172 @@
+import { ScrollView } from "std-widgets.slint";
+
+export global Obsidian {
+    out property <color> canvas: #0e0b14;
+    out property <color> panel: #191522;
+    out property <color> edge: #362e45;
+    out property <color> button: #2a2338;
+    out property <color> hover: #3c3250;
+    out property <color> outline: #504461;
+    out property <color> selected: #39295c;
+    out property <color> over: #281f38;
+    out property <color> accent: #c3a2ff;
+    out property <color> online: #6ae5b6;
+    out property <color> offline: #9c90ae;
+    out property <color> text: #f7f1ff;
+    out property <color> muted: #c4b8d5;
+    out property <color> ink: #1a0e30;
+    out property <color> warn: #ff9eae;
+}
+
+export component LineEdit inherits Rectangle {
+    in-out property <string> text <=> entry.text;
+    in property <string> placeholder-text;
+    in property <bool> enabled: true;
+    forward-focus: entry;
+    preferred-height: 36px;
+    min-height: 36px;
+    max-height: 36px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: entry.has-focus ? Obsidian.accent : Obsidian.outline;
+    background: enabled ? Obsidian.canvas : Obsidian.panel;
+    if root.text == "": Text {x: 10px; text: root.placeholder-text; color: Obsidian.offline; vertical-alignment: center;}
+    entry := TextInput {
+        x: 10px; width: parent.width - 20px; single-line: true;
+        enabled: root.enabled; vertical-alignment: center;
+        color: root.enabled ? Obsidian.text : Obsidian.muted;
+        selection-background-color: Obsidian.accent;
+        selection-foreground-color: Obsidian.ink;
+    }
+}
+
+export component TextEdit inherits Rectangle {
+    in property <string> text;
+    in property <bool> read-only: true;
+    in property <length> font-size;
+    in-out property <length> content-y <=> scroll.content-y;
+    out property <length> content-height <=> scroll.content-height;
+    out property <length> visible-height <=> scroll.visible-height;
+    forward-focus: log-input;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: log-input.has-focus ? Obsidian.accent : Obsidian.edge;
+    background: Obsidian.canvas;
+    scroll := ScrollView {
+        x: 10px; y: 10px; width: parent.width - 20px; height: parent.height - 20px;
+        content-width: self.visible-width;
+        content-height: max(self.visible-height,log-input.preferred-height);
+        log-input := TextInput {
+            text: root.text; read-only: root.read-only; font-size: root.font-size;
+            width: scroll.visible-width; height: scroll.content-height;
+            color: Obsidian.text; wrap: word-wrap;
+            selection-background-color: Obsidian.accent;
+            selection-foreground-color: Obsidian.ink;
+        }
+    }
+    vertical-stretch: 1;
+}
+
+export component CheckBox inherits FocusScope {
+    in property <string> text;
+    in-out property <bool> checked;
+    accessible-role: checkbox;
+    accessible-label: text;
+    accessible-checked: checked;
+    accessible-action-default => { checked = !checked; }
+    key-pressed(ev) => {
+        if ev.text == " " { checked = !checked; return accept; }
+        return reject;
+    }
+    horizontal-stretch: 0;
+    height: 32px;
+    HorizontalLayout {
+        spacing: 9px;
+        Rectangle { width: 19px;
+          Rectangle {
+            y: (root.height - 19px) / 2;
+            width: 19px; height: 19px; border-radius: 5px;
+            border-width: 1px;
+            border-color: root.has-focus ? Obsidian.text : root.checked || hit.has-hover ? Obsidian.accent : Obsidian.offline;
+            background: root.checked ? Obsidian.accent : hit.has-hover ? Obsidian.hover : Obsidian.canvas;
+            if root.checked: Text {
+                text: "✓"; color: Obsidian.ink; font-weight: 700;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+          }
+        }
+        Text { text: root.text; color: Obsidian.text; vertical-alignment: center; }
+    }
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.focus(); root.checked = !root.checked; }
+    }
+}
+
+export component ComboBox inherits FocusScope {
+    in property <[string]> model;
+    in-out property <int> current-index: -1;
+    property <string> current-value: current-index >= 0 && current-index < model.length ? model[current-index] : "Choose an interface";
+    property <bool> popup-has-focus;
+    function show-popup() { if root.enabled && root.model.length > 0 { popup.show(); } }
+    function select(i:int) { if i >= 0 && i < root.model.length {root.current-index = i;} }
+    function navigate(ev: KeyEvent) -> EventResult {
+        if ev.text == Key.UpArrow {root.select(root.current-index - 1); return accept;}
+        if ev.text == Key.DownArrow {root.select(root.current-index + 1); return accept;}
+        if ev.text == Key.Return || ev.text == " " {
+            if root.popup-has-focus {popup.close();} else {root.show-popup();}
+            return accept;
+        }
+        if ev.text == Key.Escape {popup.close();return accept;}
+        return reject;
+    }
+    key-pressed(ev) => {return root.navigate(ev);}
+    height: 36px;
+    horizontal-stretch: 1;
+    accessible-role: combobox;
+    accessible-value: current-value;
+    accessible-expanded: popup-has-focus;
+    accessible-expandable: true;
+    accessible-action-expand => { root.show-popup(); }
+    area := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => {root.focus();root.show-popup();} }
+    Rectangle {
+        border-radius: 8px; border-width: 1px;
+        border-color: root.has-focus ? Obsidian.accent : Obsidian.outline;
+        background: area.has-hover && root.enabled ? Obsidian.hover : Obsidian.button;
+        HorizontalLayout {
+            padding-left: 10px; padding-right: 10px; spacing: 6px;
+            Text { text: root.current-value; overflow: elide; color: Obsidian.text; vertical-alignment: center; }
+            Rectangle { width: 16px;
+                Path { width: 12px; height: 6px; stroke: Obsidian.accent; stroke-width: 1.8px; commands: "M 0 0 L 6 6 L 12 0"; }
+            }
+        }
+    }
+    popup := PopupWindow {
+        x: 0; y: root.height + 4px; width: root.width;
+        height: min(root.model.length,6) * 38px + 10px;
+        close-policy: close-on-click-outside;
+        forward-focus: keys;
+        keys := FocusScope {
+            focus-changed-event => { root.popup-has-focus = self.has-focus; }
+            key-pressed(ev) => { return root.navigate(ev); }
+            Rectangle {
+                background: Obsidian.panel; border-color: Obsidian.outline;
+                border-width: 1px; border-radius: 8px;
+                ScrollView {
+                    x: 5px; y: 5px; width: parent.width - 10px; height: parent.height - 10px;
+                    content-y: -max(0,root.current-index - 5) * 38px;
+                    VerticalLayout {
+                        for value[i] in root.model: Rectangle {
+                            height: 38px; border-radius: 6px;
+                            background: root.current-index == i ? Obsidian.selected : row.has-hover ? Obsidian.hover : Obsidian.panel;
+                            if root.current-index == i: Rectangle {width: 3px; height: 22px; background: Obsidian.accent;}
+                            Text {x: 10px; width: parent.width - 20px; text: value; overflow: elide; color: Obsidian.text; vertical-alignment: center;}
+                            row := TouchArea { mouse-cursor: pointer; clicked => { root.select(i); popup.close(); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

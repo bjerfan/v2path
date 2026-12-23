@@ -53,7 +53,7 @@ pub fn tray(ui: &Desktop) -> Result<tray_icon::TrayIcon> {
         Some((32, 32)),
     )?;
     let tray = TrayIconBuilder::new()
-        .with_tooltip("V2Path 4.0.0")
+        .with_tooltip("V2Path 4.0.1")
         .with_menu(Box::new(menu))
         .with_icon(icon)
         .build()?;

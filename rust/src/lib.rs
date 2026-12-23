@@ -1,6 +1,7 @@
 use std::io;
 #[path = "../subscriptions-rs/src/port.rs"]
 pub mod feeds;
+mod hysteria;
 pub mod profiles;
 pub mod runtime;
 use std::path::Path;

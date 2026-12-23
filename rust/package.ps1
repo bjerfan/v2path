@@ -7,7 +7,11 @@ try {
     $tools=Join-Path $folder 'tools'
     New-Item -ItemType Directory -Path $tools -Force | Out-Null
     Copy-Item -LiteralPath 'target/release/V2Path.exe' -Destination $folder
-    foreach($asset in 'xray.exe','geoip.dat','geosite.dat','Windows.Packet.Filter.x64.msi','WINDOWS-PACKET-FILTER-LICENSE.txt'){
+    Copy-Item 'target/v2path-core/sing-box.exe' -Destination $tools
+    $src=New-Item -ItemType Directory -Path "$tools/singbox-source"
+    Copy-Item 'target/sb.tar.gz' -Destination $src.FullName
+    Copy-Item 'singbox/peer.patch','singbox/v2path.go','singbox/v2path_test.go','singbox/build.ps1' -Destination $src.FullName
+    foreach($asset in 'xray.exe','SING-BOX-LICENSE.txt','geoip.dat','geosite.dat','Windows.Packet.Filter.x64.msi','WINDOWS-PACKET-FILTER-LICENSE.txt'){
         Copy-Item -LiteralPath "../tools/$asset" -Destination $tools
     }
     Copy-Item -LiteralPath '../assets/secondnet.ico' -Destination $tools
@@ -16,7 +20,7 @@ try {
     Copy-Item -LiteralPath '../licenses' -Destination $tools -Recurse
     Copy-Item -LiteralPath '../THIRD-PARTY-NOTICES.txt','WINDOWS.md' -Destination $tools
     New-Item -ItemType Directory -Force -Path '../release' | Out-Null
-    $zip='../release/V2Path-V4.0.0.zip'
+    $zip='../release/V2Path-V4.0.1.zip'
     Compress-Archive -Path $folder -DestinationPath $zip -Force
     Get-FileHash $zip
 } finally {

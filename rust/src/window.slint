@@ -1,7 +1,8 @@
-import {ComboBox, LineEdit, CheckBox, ListView, TextEdit, Palette} from "std-widgets.slint";
-component Title inherits Text { color:#edf1f7; font-size:15px; font-weight:600; vertical-alignment:center; }
-component Note inherits Text { color:#adb7c7; font-size:13px; overflow:elide; vertical-alignment:center; }
-component Panel inherits Rectangle { background:#1b1e23; border-color:#30343b; border-width:1px; border-radius:12px; }
+import { ListView, Palette } from "std-widgets.slint";
+import { Obsidian as O, LineEdit, TextEdit, ComboBox, CheckBox } from "obsidian.slint";
+component Title inherits Text { color:O.text; font-size:15px; font-weight:600; vertical-alignment:center; }
+component Note inherits Text { color:O.muted; font-size:13px; overflow:elide; vertical-alignment:center; }
+component Panel inherits Rectangle { background:O.panel; border-color:O.edge; border-width:1px; border-radius:12px; }
 component Action inherits Rectangle {
     in property <string> label;
     in property <bool> enabled:true;
@@ -11,20 +12,21 @@ component Action inherits Rectangle {
     callback hit();
     height:36px; min-width:caption.preferred-width + 28px;horizontal-stretch:0;
     border-radius:8px; border-width:focus.has-focus ? 2px : 1px;
-    border-color:focus.has-focus ? #edf1f7 : primary ? transparent : #3a404b;
+    border-color:focus.has-focus ? O.text : primary ? transparent : O.outline;
     opacity:enabled ? 1 : 0.54;
-    background:primary ? (active ? #59d6a0 : #89a1ff) : mouse.has-hover && enabled ? #373e49 : #272d36;
+    background:primary ? (active ? O.online : O.accent) : mouse.has-hover && enabled ? O.hover : O.button;
     animate background {duration:140ms; easing:ease-out;}
-    caption:=Text {text:root.label; color:root.primary ? #101520 : root.danger ? #ffa4a4 : #edf1f7; font-size:13px; font-weight:500; horizontal-alignment:center; vertical-alignment:center;}
+    caption:=Text {text:root.label; color:root.primary ? O.ink : root.danger ? O.warn : O.text; font-size:13px; font-weight:500; horizontal-alignment:center; vertical-alignment:center;}
     accessible-role:button; accessible-label:label;
     focus:=FocusScope {enabled:root.enabled; key-pressed(ev)=>{if(ev.text==Key.Return || ev.text==" "){root.hit();return accept;}return reject;}}
     mouse:=TouchArea { enabled:root.enabled; mouse-cursor:pointer; clicked=>{focus.focus();root.hit();} }
 }
 export struct Row {name:string, detail:string}
 export component Desktop inherits Window {
-    title:"V2Path 4.0.0"; icon:@image-url("../../assets/secondnet.png");
+    in property <string> window-title:"V2Path 4.0.1";
+    title:window-title; icon:@image-url("../../assets/secondnet.png");
     preferred-width:1160px; preferred-height:800px; min-width:980px; min-height:704px;
-    background:#111316; default-font-family:"Segoe UI"; default-font-size:14px;
+    background:O.canvas; default-font-family:"Segoe UI"; default-font-size:14px;
     in-out property <bool> connected;
     in-out property <bool> busy;
     in-out property <bool> backup;
@@ -53,7 +55,7 @@ export component Desktop inherits Window {
                 Title{text:"V2Path";font-size:22px;}
                 Note{text:root.selected<0 ? "Choose an interface and a VPN profile" : root.adapters[root.adapter] + "  →  " + root.profiles[root.selected].name;}
             }
-            Rectangle{width:8px;Rectangle{width:8px;height:8px;border-radius:4px;background:root.connected ? #59d6a0 : #8791a2;}}
+            Rectangle{width:8px;Rectangle{width:8px;height:8px;border-radius:4px;background:root.connected ? O.online : O.offline;}}
             Title{width:104px;text:root.busy ? "Working…" : root.connected ? "Connected" : "Disconnected";font-size:14px;}
             Rectangle{width:144px;Action{label:root.connected ? "Disconnect" : "Connect";primary:true;active:root.connected;width:144px;height:44px;enabled:!root.busy;hit=>{root.action("toggle");}}}
             Rectangle{width:156px;Action{label:"Check for updates";width:156px;enabled:!root.busy;hit=>{root.action("update");}}}
@@ -68,8 +70,8 @@ export component Desktop inherits Window {
                     HorizontalLayout{height:24px;Title{text:"VPN profiles";}Note{text:root.profiles.length+" saved";horizontal-alignment:right;}}
                     Action{label:"Import from clipboard     Ctrl+V";enabled:root.idle;hit=>{root.action("import");}}
                     ListView{for item[i] in root.profiles: Rectangle{
-                        height:68px;background:i==root.selected ? #293654 : sel.has-hover ? #242932 : transparent;border-radius:8px;
-                        if i==root.selected:Rectangle{x:0px;width:3px;height:36px;background:#89a1ff;border-radius:2px;}
+                        height:68px;background:i==root.selected ? O.selected : sel.has-hover ? O.over : transparent;border-radius:8px;
+                        if i==root.selected:Rectangle{x:0px;width:3px;height:36px;background:O.accent;border-radius:2px;}
                         VerticalLayout{padding:12px;spacing:4px;Title{text:item.name;overflow:elide;font-size:14px;}Note{text:item.detail;}}
                         sel:=TouchArea{enabled:!root.busy;clicked=>{root.choose(i);}}
                     }}
@@ -87,14 +89,14 @@ export component Desktop inherits Window {
                     Note{text:root.backup ? "Restore replaces the entire hosts file. Restart Discord after changes." : "Make a backup first, then connect to enable the DNS fix.";}
                     HorizontalLayout{spacing:8px;Action{label:"Make backup";enabled:!root.busy;hit=>{root.action("backup");}}Action{label:"Restore backup";enabled:root.backup && !root.busy;hit=>{root.action("restore");}}Rectangle{}Action{label:root.fixed ? "Undo DNS fix" : "Fix Discord not opening";danger:true;enabled:root.backup && !root.busy && (root.connected || root.fixed);hit=>{root.action("dns");}}}
                 }}
-                Panel{height:88px;HorizontalLayout{padding:16px;spacing:16px;Title{text:"VPN SOCKS5";font-size:13px;}LineEdit{text <=> root.vpn;enabled:root.idle;}Title{text:"Direct SOCKS5";font-size:13px;}LineEdit{text <=> root.direct;enabled:root.idle;}}}
+                Panel{height:88px;HorizontalLayout{padding:16px;padding-top:26px;padding-bottom:26px;spacing:16px;Title{text:"VPN SOCKS5";font-size:13px;}LineEdit{text <=> root.vpn;enabled:root.idle;}Title{text:"Direct SOCKS5";font-size:13px;}LineEdit{text <=> root.direct;enabled:root.idle;}}}
                 Panel{VerticalLayout{padding:16px;spacing:8px;
                     HorizontalLayout{spacing:8px;Title{text:"Connection log";}Rectangle{}CheckBox{checked <=> root.follow;text:"Follow";}Action{label:"Copy";width:76px;hit=>{root.action("copy");}}Action{label:"Clear log";width:96px;hit=>{root.logs="";}}}
                     output:=TextEdit{text:root.logs;read-only:true;font-size:13px;}
                 }}
             }
         }
-        HorizontalLayout{height:20px;Note{text:"Made with love by ZzeK";}Note{text:"4.0.0";horizontal-alignment:right;}}
+        HorizontalLayout{height:20px;Note{text:"Made with love by ZzeK";}Note{text:"4.0.1";horizontal-alignment:right;}}
     }
     }
     in-out property <bool> follow:true;

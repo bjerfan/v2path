@@ -12,6 +12,8 @@ use std::{
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 pub struct Active {
+    sender: std::sync::mpsc::SyncSender<String>,
+    dns: String,
     logs: std::sync::mpsc::Receiver<String>,
     job: std::os::windows::io::OwnedHandle,
     loaded: std::collections::HashMap<String, String>,
@@ -32,14 +34,8 @@ impl Drop for Active {
         }
     }
 }
-fn bound(link: &str, interface: &str, tag: &str) -> Result<Value> {
-    let mut outbound = profiles::parse(link)?.outbound;
-    outbound["tag"] = json!(tag);
-    outbound["streamSettings"]["sockopt"] = json!({"interface":interface});
-    Ok(outbound)
-}
-pub fn config(
-    link: &str,
+fn config(
+    primary: Value,
     interface: &str,
     ip: &str,
     dns: &str,
@@ -59,7 +55,7 @@ pub fn config(
         json!({"log":{"loglevel":"warning"},"api":{"listen":api,"tag":"control","services":["RoutingService","HandlerService"]},
         "dns":{"servers":[dns.to_string()],"tag":"direct-dns","queryStrategy":"UseIPv4"},
         "inbounds":[inbound("vpn",vpn),inbound("direct",direct)],
-        "outbounds":[bound(link,interface,"primary")?,{"protocol":"freedom","tag":"native","sendThrough":ip.to_string(),"settings":{"domainStrategy":"ForceIPv4"},"streamSettings":{"sockopt":{"interface":interface}}}],
+        "outbounds":[primary,{"protocol":"freedom","tag":"native","sendThrough":ip.to_string(),"settings":{"domainStrategy":"ForceIPv4"},"streamSettings":{"sockopt":{"interface":interface}}}],
         "routing":{"balancers":[{"tag":"selected","selector":["primary"]}],"rules":[
             {"type":"field","inboundTag":["direct","direct-dns"],"outboundTag":"native"},
             {"type":"field","inboundTag":["vpn"],"balancerTag":"selected"}]}}),
@@ -76,6 +72,64 @@ pub struct Options {
     pub apps: String,
 }
 impl Active {
+    fn wait_socks(&mut self, p: u16) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            if !self.healthy() || Instant::now() > deadline {
+                return Err("SOCKS startup failed".into());
+            }
+            if let Ok(mut s) =
+                TcpStream::connect_timeout(&([127, 0, 0, 1], p).into(), Duration::from_millis(150))
+            {
+                s.set_read_timeout(Some(Duration::from_secs(1)))?;
+                s.write_all(&[5, 1, 0])?;
+                let mut reply = [0; 2];
+                s.read_exact(&mut reply)?;
+                if reply != [5, 0] {
+                    return Err("SOCKS handshake failed".into());
+                }
+                break;
+            }
+            thread::sleep(Duration::from_millis(80));
+        }
+        Ok(())
+    }
+
+    fn outbound(&mut self, link: &str, tag: &str) -> Result<Value> {
+        let mut out = profiles::parse(link)?.outbound;
+        if out["protocol"] != "hysteria" {
+            out["tag"] = json!(tag);
+            out["streamSettings"]["sockopt"] = json!({"interface":self.interface});
+            return Ok(out);
+        }
+        let reserved = TcpListener::bind("127.0.0.1:0")?;
+        let port = reserved.local_addr()?.port();
+        let cfg = crate::hysteria::config(&out, &self.interface, &self.dns, port)?;
+        let exe = self.dir.join("tools/sing-box.exe");
+        if !exe.is_file() {
+            return Err("Missing tools/sing-box.exe for Hysteria 2".into());
+        }
+        drop(reserved);
+        self.spawn(
+            core(&exe)
+                .args(["run", "--disable-color", "-c", "stdin"])
+                .stdin(Stdio::piped()),
+        )?;
+        let mut pipe = self
+            .children
+            .last_mut()
+            .unwrap()
+            .stdin
+            .take()
+            .ok_or("Missing sing-box input")?;
+        serde_json::to_writer(&mut pipe, &cfg)?;
+        drop(pipe);
+        self.wait_socks(port)
+            .map_err(|_| "sing-box failed to start. Check the adapter and Hysteria 2 settings.")?;
+        Ok(
+            json!({"protocol":"socks","tag":tag,"settings":{"servers":[{"address":"127.0.0.1","port":port}]}}),
+        )
+    }
     pub fn logs(&self) -> String {
         self.logs
             .try_iter()
@@ -83,11 +137,7 @@ impl Active {
             .collect::<Vec<_>>()
             .join("\n")
     }
-    fn spawn(
-        &mut self,
-        cmd: &mut std::process::Command,
-        sender: std::sync::mpsc::SyncSender<String>,
-    ) -> Result<()> {
+    fn spawn(&mut self, cmd: &mut std::process::Command) -> Result<()> {
         use std::{
             io::{BufRead, BufReader},
             os::windows::io::AsRawHandle,
@@ -112,7 +162,7 @@ impl Active {
         ];
         self.children.push(child);
         for stream in streams {
-            let tx = sender.clone();
+            let tx = self.sender.clone();
             thread::spawn(move || {
                 for line in BufReader::new(stream)
                     .lines()
@@ -144,18 +194,33 @@ impl Active {
         } = opts;
         let reserved = TcpListener::bind("127.0.0.1:0")?;
         let api = reserved.local_addr()?.to_string();
-        let cfg = config(&link, &interface, &ip, &dns, vpn, direct, &api)?;
         let (sender, logs) = std::sync::mpsc::sync_channel(300);
         let mut active = Self {
+            sender,
+            dns: dns
+                .parse::<std::net::Ipv4Addr>()
+                .unwrap_or(std::net::Ipv4Addr::new(8, 8, 8, 8))
+                .to_string(),
             logs,
             job: job()?,
-            loaded: std::collections::HashMap::from([(link, "primary".into())]),
+            loaded: std::collections::HashMap::new(),
             dir,
             interface,
             api,
             children: vec![],
             seq: 0,
         };
+        let primary = active.outbound(&link, "primary")?;
+        active.loaded.insert(link.clone(), "primary".into());
+        let cfg = config(
+            primary,
+            &active.interface,
+            &ip,
+            &active.dns,
+            vpn,
+            direct,
+            &active.api,
+        )?;
         let runtime = active.dir.join("runtime");
         fs::create_dir_all(&runtime)?;
         let path = runtime.join("xray.json");
@@ -168,31 +233,9 @@ impl Active {
                 .map_err(|_| format!("UDP port {p} unavailable"))?;
         }
         drop(reserved);
-        active.spawn(
-            core(&exe).args(["run", "-config"]).arg(&path),
-            sender.clone(),
-        )?;
+        active.spawn(core(&exe).args(["run", "-config"]).arg(&path))?;
         for p in [vpn, direct] {
-            let deadline = Instant::now() + Duration::from_secs(8);
-            loop {
-                if !active.healthy() || Instant::now() > deadline {
-                    return Err("SOCKS startup failed".into());
-                }
-                if let Ok(mut s) = TcpStream::connect_timeout(
-                    &([127, 0, 0, 1], p).into(),
-                    Duration::from_millis(150),
-                ) {
-                    s.set_read_timeout(Some(Duration::from_secs(1)))?;
-                    s.write_all(&[5, 1, 0])?;
-                    let mut reply = [0; 2];
-                    s.read_exact(&mut reply)?;
-                    if reply != [5, 0] {
-                        return Err("SOCKS handshake failed".into());
-                    }
-                    break;
-                }
-                thread::sleep(Duration::from_millis(80));
-            }
+            active.wait_socks(p)?;
         }
         let names = apps
             .split([',', ';'])
@@ -207,27 +250,54 @@ impl Active {
                 return Err("Enter executable names ending in .exe".into());
             }
             let folder = active.dir.join("tools/proxifyre");
-            let filter = json!({"logLevel":"Info","bypassLan":false,"proxies":[{"appNames":names,"socks5ProxyEndpoint":format!("127.0.0.1:{vpn}"),"supportedProtocols":["TCP","UDP"],"supportedAddressFamilies":["IPv4"]}],"excludes":["V2Path.exe","xray.exe","ProxiFyre.exe"]});
+            let filter = json!({"logLevel":"Info","bypassLan":false,"proxies":[{"appNames":names,"socks5ProxyEndpoint":format!("127.0.0.1:{vpn}"),"supportedProtocols":["TCP","UDP"],"supportedAddressFamilies":["IPv4"]}],"excludes":["V2Path.exe","xray.exe","sing-box.exe","ProxiFyre.exe"]});
             fs::write(folder.join("app-config.json"), serde_json::to_vec(&filter)?)?;
-            active.spawn(
-                core(&folder.join("ProxiFyre.exe")).current_dir(folder),
-                sender,
-            )?;
+            active.spawn(core(&folder.join("ProxiFyre.exe")).current_dir(folder))?;
             thread::sleep(Duration::from_secs(1));
             if !active.healthy() {
                 return Err("Per-app routing failed. Check administrator rights and the packet filter driver.".into());
             }
         }
+        active.log_core(&link);
         Ok(active)
     }
+    fn log_core(&self, link: &str) {
+        let name = match link
+            .split_once("://")
+            .map(|(s, _)| s.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("hy2" | "hysteria2") => "sing-box (Hysteria 2)",
+            _ => "Xray",
+        };
+        let _ = self.sender.try_send(format!("VPN core: {name}"));
+    }
     pub fn switch(&mut self, link: &str) -> Result<()> {
+        let count = self.children.len();
+        if let Err(e) = self.load(link) {
+            if !self.loaded.contains_key(link) {
+                for mut c in self.children.drain(count..) {
+                    let _ = c.kill();
+                    let _ = c.wait();
+                }
+            }
+            return Err(e);
+        }
+        self.log_core(link);
+        Ok(())
+    }
+    fn load(&mut self, link: &str) -> Result<()> {
         self.seq += 1;
         let tag = self
             .loaded
             .get(link)
             .cloned()
             .unwrap_or_else(|| format!("alternate-{}", self.seq));
-        let next = bound(link, &self.interface, &tag)?;
+        let next = if self.loaded.contains_key(link) {
+            None
+        } else {
+            Some(self.outbound(link, &tag)?)
+        };
         let file = self.dir.join("runtime/next.json");
         let api = |op: &str| {
             let mut cmd = core(&self.dir.join("tools/xray.exe"));
@@ -235,7 +305,7 @@ impl Active {
                 .stdout(Stdio::null());
             cmd
         };
-        if !self.loaded.contains_key(link) {
+        if let Some(next) = next {
             fs::write(&file, serde_json::to_vec(&json!({"outbounds":[next]}))?)?;
             let status = api("ado").arg(&file).status();
             let _ = fs::remove_file(file);
