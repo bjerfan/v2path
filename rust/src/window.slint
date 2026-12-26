@@ -23,7 +23,8 @@ component Action inherits Rectangle {
 }
 export struct Row {name:string, detail:string}
 export component Desktop inherits Window {
-    in property <string> window-title:"V2Path 4.0.1";
+    in property <string> version;
+    in property <string> window-title:"V2Path " + version;
     title:window-title; icon:@image-url("../../assets/secondnet.png");
     preferred-width:1160px; preferred-height:800px; min-width:980px; min-height:704px;
     background:O.canvas; default-font-family:"Segoe UI"; default-font-size:14px;
@@ -32,6 +33,7 @@ export component Desktop inherits Window {
     in-out property <bool> backup;
     in-out property <bool> fixed;
     in-out property <bool> restart:true;
+    in-out property <bool> separate-udp:true;
     in-out property <string> apps:"Discord.exe, Update.exe, discordptb.exe, VencordInstaller.exe";
     in-out property <string> vpn:"10807";
     in-out property <string> direct:"10809";
@@ -80,7 +82,7 @@ export component Desktop inherits Window {
             }
             VerticalLayout{spacing:12px;
                 Panel{height:156px;VerticalLayout{padding:16px;spacing:8px;
-                    HorizontalLayout{Title{text:"Per-app routing";}Note{text:"TCP and UDP";horizontal-alignment:right;}}
+                    HorizontalLayout{Title{text:"Per-app routing";}Rectangle{}CheckBox{text:"Separate Hysteria 2 UDP";checked <=> root.separate-udp;enabled:root.idle;}}
                     HorizontalLayout{spacing:8px;LineEdit{text <=> root.apps;placeholder-text:"Discord.exe";enabled:root.idle;}Action{label:"Browse .exe";enabled:root.idle;hit=>{root.action("browse");}}Action{label:"Clear";enabled:root.idle;hit=>{root.apps="";}}}
                     HorizontalLayout{CheckBox{text:"Auto-restart Discord";checked <=> root.restart;}Rectangle{}Action{label:"Restart Discord";enabled:root.connected && !root.busy;hit=>{root.action("restart");}}}
                 }}
@@ -96,7 +98,7 @@ export component Desktop inherits Window {
                 }}
             }
         }
-        HorizontalLayout{height:20px;Note{text:"Made with love by ZzeK";}Note{text:"4.0.1";horizontal-alignment:right;}}
+        HorizontalLayout{height:20px;Note{text:"Made with love by ZzeK";}Note{text:root.version;horizontal-alignment:right;}}
     }
     }
     in-out property <bool> follow:true;

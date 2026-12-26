@@ -74,7 +74,8 @@ export component CheckBox inherits FocusScope {
     accessible-role: checkbox;
     accessible-label: text;
     accessible-checked: checked;
-    accessible-action-default => { checked = !checked; }
+    accessible-enabled: self.enabled;
+    accessible-action-default => { if root.enabled { checked = !checked; } }
     key-pressed(ev) => {
         if ev.text == " " { checked = !checked; return accept; }
         return reject;
@@ -99,6 +100,7 @@ export component CheckBox inherits FocusScope {
         Text { text: root.text; color: Obsidian.text; vertical-alignment: center; }
     }
     hit := TouchArea {
+        enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.focus(); root.checked = !root.checked; }
     }

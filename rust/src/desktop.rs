@@ -58,6 +58,7 @@ struct Request {
     direct: String,
     apps: String,
     restart: bool,
+    separate_udp: bool,
 }
 struct State {
     dir: PathBuf,
@@ -74,10 +75,7 @@ impl State {
         let mut message = String::new();
         match req.action.as_str() {
             "refresh" => {
-                let raw = ps(
-                    r#"ConvertTo-Json -Compress -InputObject @(Get-NetIPConfiguration | Where-Object { $_.IPv4Address -and $_.NetAdapter.Status -eq 'Up' } | ForEach-Object { [pscustomobject]@{name=$_.InterfaceAlias;ip=$_.IPv4Address[0].IPAddress;dns=(@(($_.DNSServer | Where-Object AddressFamily -eq 2).ServerAddresses)[0])} })"#,
-                )?;
-                self.adapters = serde_json::from_str(&raw)?;
+                self.adapters = system::adapters()?;
                 message = format!("{} network interfaces available", self.adapters.len());
             }
             "choose" => {
@@ -106,9 +104,13 @@ impl State {
                     v2path_links::clipboard_links(text.to_owned())?
                 };
                 let mut records = self.records.clone();
+                let mut seen: std::collections::HashSet<String> = records
+                    .iter()
+                    .filter_map(|r| r["value"].as_str().map(str::to_owned))
+                    .collect();
                 let first = records.len();
                 for link in links {
-                    if records.iter().any(|r| r["value"] == link) {
+                    if !seen.insert(link.clone()) {
                         continue;
                     }
                     if let Ok(p) = profiles::parse(&link) {
@@ -162,8 +164,12 @@ impl State {
                     vpn,
                     direct,
                     apps: req.apps.clone(),
+                    separate_udp: req.separate_udp,
                 })?);
                 message = format!("SOCKS5 ready · VPN {vpn}  /  Direct {direct}");
+                if !req.restart && v2path_engine::runtime::routes_discord(&req.apps) {
+                    message.push_str("\nRestart Discord once to move existing voice and stream sockets to this route.");
+                }
                 if req.restart
                     && req
                         .apps
@@ -195,6 +201,7 @@ impl State {
             self.settings["socks_port"] = json!(req.vpn.parse::<u16>().ok());
             self.settings["direct_socks_port"] = json!(req.direct.parse::<u16>().ok());
             self.settings["discord_auto_restart"] = json!(req.restart);
+            self.settings["separate_udp"] = json!(req.separate_udp);
             save(&settings, &self.settings)?;
         }
         Ok(message)
@@ -209,6 +216,7 @@ fn request(ui: &Desktop, action: &str, index: i32) -> Request {
         direct: ui.get_direct().to_string(),
         apps: ui.get_apps().to_string(),
         restart: ui.get_restart(),
+        separate_udp: ui.get_separate_udp(),
     }
 }
 fn main() -> Result<()> {
@@ -228,6 +236,7 @@ fn main() -> Result<()> {
         .position(|r| r["id"] == settings["config_id"])
         .map_or(if records.is_empty() { -1 } else { 0 }, |i| i as i32);
     let ui = Desktop::new()?;
+    ui.set_version(env!("CARGO_PKG_VERSION").into());
     #[cfg(feature = "image")]
     if std::env::args().any(|a| a == "--snapshot" || a == "--preview") {
         ui.set_adapters(model(vec![
@@ -296,6 +305,9 @@ fn main() -> Result<()> {
         ui.set_direct(s.to_string().into())
     }
     ui.set_restart(settings["discord_auto_restart"].as_bool().unwrap_or(true));
+    if let Some(enabled) = settings["separate_udp"].as_bool() {
+        ui.set_separate_udp(enabled);
+    }
     let mut state = State {
         dir,
         settings,
@@ -311,6 +323,7 @@ fn main() -> Result<()> {
     let shutdown = tx.clone();
     let weak = ui.as_weak();
     let worker = thread::spawn(move || {
+        let mut first_render = true;
         loop {
             let req = match rx.recv_timeout(Duration::from_secs(1)) {
                 Ok(r) => r,
@@ -336,6 +349,13 @@ fn main() -> Result<()> {
                 break;
             }
             let refresh = req.action == "refresh";
+            let refresh_rows = first_render || matches!(req.action.as_str(), "remove" | "import");
+            let refresh_hosts = first_render
+                || matches!(
+                    req.action.as_str(),
+                    "backup" | "restore" | "dns" | "refresh"
+                );
+            first_render = false;
             let browse = req.action == "browse";
             let result = if browse {
                 ps(
@@ -351,49 +371,57 @@ fn main() -> Result<()> {
                 .iter()
                 .position(|a| a["name"] == state.settings["adapter"])
                 .map_or(-1, |i| i as i32);
-            let adapters = state
-                .adapters
-                .iter()
-                .map(|a| {
-                    format!(
-                        "{}  ·  {}",
-                        a["name"].as_str().unwrap_or(""),
-                        a["ip"].as_str().unwrap_or("")
-                    )
-                })
-                .collect::<Vec<_>>();
-            let rows = state
-                .records
-                .iter()
-                .map(|r| {
-                    (
-                        r["name"].as_str().unwrap_or("Profile").to_owned(),
-                        profiles::parse(r["value"].as_str().unwrap_or(""))
-                            .map_or("Unsupported profile".into(), |p| p.endpoint),
-                    )
-                })
-                .collect::<Vec<_>>();
-            let (backup, fixed) = system::status();
+            let adapters = refresh.then(|| {
+                state
+                    .adapters
+                    .iter()
+                    .map(|a| {
+                        format!(
+                            "{}  ·  {}",
+                            a["name"].as_str().unwrap_or(""),
+                            a["ip"].as_str().unwrap_or("")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let rows = refresh_rows.then(|| {
+                state
+                    .records
+                    .iter()
+                    .map(|r| {
+                        (
+                            r["name"].as_str().unwrap_or("Profile").to_owned(),
+                            profiles::parse(r["value"].as_str().unwrap_or(""))
+                                .map_or("Unsupported profile".into(), |p| p.endpoint),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let hosts = refresh_hosts.then(system::status);
             if weak
                 .upgrade_in_event_loop(move |ui| {
-                    if refresh {
+                    if let Some(adapters) = adapters {
                         ui.set_adapters(model(
                             adapters.into_iter().map(SharedString::from).collect(),
                         ));
                         ui.set_adapter(adapter);
                     }
-                    ui.set_profiles(model(
-                        rows.into_iter()
-                            .map(|(n, d)| Row {
-                                name: n.into(),
-                                detail: d.into(),
-                            })
-                            .collect(),
-                    ));
+                    if let Some(rows) = rows {
+                        ui.set_profiles(model(
+                            rows.into_iter()
+                                .map(|(n, d)| Row {
+                                    name: n.into(),
+                                    detail: d.into(),
+                                })
+                                .collect(),
+                        ));
+                    }
                     ui.set_selected(selected);
                     ui.set_connected(connected);
-                    ui.set_backup(backup);
-                    ui.set_fixed(fixed);
+                    if let Some((backup, fixed)) = hosts {
+                        ui.set_backup(backup);
+                        ui.set_fixed(fixed);
+                    }
                     ui.set_busy(false);
                     match result {
                         Ok(s) if browse => {

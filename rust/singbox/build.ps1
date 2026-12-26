@@ -22,10 +22,23 @@ try {
     if ($LASTEXITCODE) {throw 'Extraction failed'}
     git apply --no-index "$PSScriptRoot/peer.patch"
     if ($LASTEXITCODE) {throw 'Patch failed'}
+    # Work on private copies, never the shared module cache.
+    foreach($module in 'sing-quic','quic-go') {
+        $id="github.com/sagernet/$module"
+        $dep=go mod download -json $id | ConvertFrom-Json
+        if ($LASTEXITCODE -or !$dep.Dir) {throw "Cannot load $module"}
+        Copy-Item -LiteralPath $dep.Dir -Destination $module -Recurse
+        go mod edit "-replace=$id=./$module"
+        if ($LASTEXITCODE) {throw "Cannot select local $module"}
+    }
+    git apply --no-index "$PSScriptRoot/media.patch"
+    if ($LASTEXITCODE) {throw 'Media patch failed'}
     Copy-Item "$PSScriptRoot/v2path*.go" common/tls
+    Copy-Item "$PSScriptRoot/session.go" cmd/sing-box
+    Copy-Item "$PSScriptRoot/selection.go" protocol/group
     go test -mod=readonly -tags with_quic ./common/tls -run '^TestV2Path'
     if ($LASTEXITCODE) {throw 'Peer verification tests failed'}
-    go build -buildvcs=false -mod=readonly -trimpath -tags with_quic -ldflags '-s -w -X github.com/sagernet/sing-box/constant.Version=1.14.8-v2path.1' -o "$target/v2path-core/sing-box.exe" ./cmd/sing-box
+    go build -buildvcs=false -mod=readonly -trimpath -tags with_quic -ldflags '-s -w -X github.com/sagernet/sing-box/constant.Version=1.14.8-v2path.3' -o "$target/v2path-core/sing-box.exe" ./cmd/sing-box
     if ($LASTEXITCODE) {throw 'Build failed'}
 } finally {
     Pop-Location

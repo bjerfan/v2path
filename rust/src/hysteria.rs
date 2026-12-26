@@ -2,11 +2,11 @@ use crate::runtime::Result;
 use serde_json::{Value, json};
 
 // Keep share-link parsing and validation in profiles, including both HY2 aliases.
-pub fn config(profile: &Value, interface: &str, dns: &str, port: u16) -> Result<Value> {
+pub fn options(profile: &Value, interface: &str) -> Result<Value> {
     let stream = &profile["streamSettings"];
     let tls = &stream["tlsSettings"];
     let mut outbound = json!({
-        "type":"hysteria2", "server":profile["settings"]["address"],
+        "server":profile["settings"]["address"],
         "server_port":profile["settings"]["port"],
         "password":stream["hysteriaSettings"]["auth"],
         "bind_interface":interface,
@@ -31,6 +31,12 @@ pub fn config(profile: &Value, interface: &str, dns: &str, port: u16) -> Result<
             outbound[to] = json!(rate.trim_end_matches("mbps").parse::<u32>()?);
         }
     }
+    Ok(outbound)
+}
+
+pub fn config(profile: &Value, interface: &str, dns: &str, port: u16) -> Result<Value> {
+    let mut outbound = options(profile, interface)?;
+    outbound["type"] = json!("hysteria2");
     Ok(json!({
         "log":{"level":"warn","timestamp":false},
         "dns":{"servers":[{"type":"udp","tag":"resolver","server":dns,"bind_interface":interface}]},

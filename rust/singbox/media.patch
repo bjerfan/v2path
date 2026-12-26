@@ -1,0 +1,93 @@
+--- a/option/hysteria2.go
++++ b/option/hysteria2.go
+@@ -207,3 +207,4 @@
+ type Hysteria2OutboundOptions struct {
++	SeparateUDP bool `json:"separate_udp,omitempty"`
+ 	VerifyPeerCertByName []string `json:"verify_peer_cert_by_name,omitempty"`
+ 	DialerOptions
+--- a/protocol/hysteria2/outbound.go
++++ b/protocol/hysteria2/outbound.go
+@@ -45,3 +45,4 @@
+ 	logger logger.ContextLogger
+ 	client *hysteria2.Client
++	media  *hysteria2.Client
+ }
+@@ -141,3 +142,3 @@
+ 	networkList := options.Network.Build()
+-	client, err := hysteria2.NewClient(hysteria2.ClientOptions{
++	clientOptions := hysteria2.ClientOptions{
+ 		Context:            ctx,
+@@ -170,11 +171,23 @@
+ 		RealmOptions: realmOptions,
+-	})
++	}
++	client, err := hysteria2.NewClient(clientOptions)
+ 	if err != nil {
+ 		return nil, err
+ 	}
++	// Give datagrams an independent QUIC congestion controller. The
++	// second connection is opened lazily, only when UDP is actually used.
++	var media *hysteria2.Client
++	if options.SeparateUDP && !clientOptions.UDPDisabled {
++		clientOptions.TLSConfig = tlsConfig.Clone()
++		media, err = hysteria2.NewClient(clientOptions)
++		if err != nil {
++			return nil, err
++		}
++	}
+ 	return &Outbound{
+ 		Adapter: outbound.NewAdapterWithDialerOptions(C.TypeHysteria2, tag, networkList, options.DialerOptions),
+ 		logger:  logger,
+ 		client:  client,
++		media:   media,
+ 	}, nil
+ }
+@@ -219,2 +231,5 @@
+ 	h.logger.InfoContext(ctx, "outbound packet connection to ", destination)
++	if h.media != nil {
++		return h.media.ListenPacket(ctx)
++	}
+ 	return h.client.ListenPacket(ctx)
+@@ -223,3 +238,6 @@
+ func (h *Outbound) InterfaceUpdated(ctx context.Context) {
++	if h.media != nil {
++		h.media.CloseWithError(E.New("network changed"))
++	}
+ 	h.client.CloseWithError(E.New("network changed"))
+ }
+@@ -231,3 +249,6 @@
+ func (h *Outbound) SetKeepIdleConnections(keep bool) {
++	if h.media != nil {
++		h.media.SetKeepIdleConnections(keep)
++	}
+ 	h.client.SetKeepIdleConnections(keep)
+ }
+@@ -235,3 +256,6 @@
+ func (h *Outbound) CloseIdleConnections() {
++	if h.media != nil {
++		h.media.CloseIdleConnections()
++	}
+ 	h.client.CloseIdleConnections()
+ }
+@@ -242,4 +267,7 @@
+ 	}
++	if h.media != nil {
++		scope.Add(func() error { return h.media.CloseWithError(os.ErrClosed) })
++	}
+ 	scope.Add(func() error {
+ 		return h.client.CloseWithError(os.ErrClosed)
+ 	})
+--- a/sing-quic/hysteria2/packet.go
++++ b/sing-quic/hysteria2/packet.go
+@@ -139,3 +139,3 @@
+ 		quicConn:     quicConn,
+-		data:         make(chan *udpMessage, 64),
++		data:         make(chan *udpMessage, 256),
+ 		udpMTU:       1200 - 3,
+--- a/quic-go/datagram_queue.go
++++ b/quic-go/datagram_queue.go
+@@ -13,3 +13,3 @@
+ 	maxDatagramSendQueueLen = 32
+-	maxDatagramRcvQueueLen  = 128
++	maxDatagramRcvQueueLen  = 512
+ )

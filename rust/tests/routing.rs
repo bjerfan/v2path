@@ -34,15 +34,27 @@ fn temporary_dual_listener_and_profile_switch() {
         vpn,
         direct,
         apps: String::new(),
+        separate_udp: true,
     })
     .unwrap();
     assert!(active.logs().contains("sing-box"));
+    let cfg: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("runtime/xray.json")).unwrap()).unwrap();
+    assert_ne!(cfg["inbounds"][0]["port"], vpn);
+    assert_eq!(cfg["inbounds"][1]["port"], direct);
+    assert_eq!(cfg["outbounds"][0]["protocol"], "blackhole");
     active
         .switch("trojan://demo@example.test:443?security=tls&vcn=peer.test")
         .unwrap();
     assert!(active.logs().contains("VPN core: Xray"));
     active.switch("hy2://pw@test?sni=foo&vcn=bar").unwrap();
     active.switch("hysteria2://other@127.0.0.1:443").unwrap();
+    let now = std::time::Instant::now();
+    for _ in 0..10 {
+        active.switch(hy).unwrap();
+        active.switch("hysteria2://other@127.0.0.1:443").unwrap();
+    }
+    eprintln!("20 cached Hysteria 2 switches: {:?}", now.elapsed());
     active.switch(hy).unwrap();
     assert!(active.healthy());
     use std::io::{Read, Write};

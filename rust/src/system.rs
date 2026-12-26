@@ -1,11 +1,108 @@
 use super::*;
-pub fn instance(ui: &Desktop) -> Result<Option<slint::Timer>> {
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+
+pub fn adapters() -> Result<Vec<V>> {
+    use windows_sys::Win32::{
+        Foundation::ERROR_BUFFER_OVERFLOW,
+        NetworkManagement::{IpHelper::*, Ndis::IfOperStatusUp},
+        Networking::WinSock::{AF_INET, SOCKADDR_IN, SOCKET_ADDRESS},
+    };
+    let mut bytes = 16 * 1024u32;
+    for _ in 0..3 {
+        // GetAdaptersAddresses returns a linked list with all pointers backed
+        // by the caller's aligned allocation. Copy values before it is freed.
+        let mut storage = vec![0u64; (bytes as usize).div_ceil(8)];
+        let mut current = storage.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+        let status = unsafe {
+            GetAdaptersAddresses(
+                AF_INET.into(),
+                GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST,
+                std::ptr::null(),
+                current,
+                &mut bytes,
+            )
+        };
+        if status == ERROR_BUFFER_OVERFLOW {
+            continue;
+        }
+        if status != 0 {
+            return Err(std::io::Error::from_raw_os_error(status as i32).into());
+        }
+        let mut rows = Vec::new();
+        // SAFETY: successful enumeration, and the backing buffer remains live.
+        unsafe {
+            let ipv4 = |addr: SOCKET_ADDRESS| {
+                if addr.lpSockaddr.is_null()
+                    || addr.iSockaddrLength < size_of::<SOCKADDR_IN>() as i32
+                    || (*addr.lpSockaddr).sa_family != AF_INET
+                {
+                    return None;
+                }
+                let raw = (*addr.lpSockaddr.cast::<SOCKADDR_IN>())
+                    .sin_addr
+                    .S_un
+                    .S_addr;
+                Some(std::net::Ipv4Addr::from(raw.to_ne_bytes()).to_string())
+            };
+            while let Some(a) = current.as_ref() {
+                current = a.Next;
+                if a.OperStatus != IfOperStatusUp
+                    || a.IfType == IF_TYPE_SOFTWARE_LOOPBACK
+                    || a.FriendlyName.is_null()
+                {
+                    continue;
+                }
+                let Some(ip) = a.FirstUnicastAddress.as_ref().and_then(|u| ipv4(u.Address)) else {
+                    continue;
+                };
+                let mut len = 0;
+                while *a.FriendlyName.add(len) != 0 {
+                    len += 1;
+                }
+                let name =
+                    String::from_utf16_lossy(std::slice::from_raw_parts(a.FriendlyName, len));
+                let mut server = a.FirstDnsServerAddress;
+                let mut dns = None;
+                while let Some(s) = server.as_ref() {
+                    dns = ipv4(s.Address);
+                    if dns.is_some() {
+                        break;
+                    }
+                    server = s.Next;
+                }
+                rows.push(json!({"name":name,"ip":ip,"dns":dns}));
+            }
+        }
+        return Ok(rows);
+    }
+    Err("Adapter list changed repeatedly. Refresh to retry.".into())
+}
+
+#[test]
+fn read_live_adapters() {
+    let start = std::time::Instant::now();
+    let rows = adapters().unwrap();
+    eprintln!("{} adapters in {:?}", rows.len(), start.elapsed());
+    for row in rows {
+        assert!(
+            row["ip"]
+                .as_str()
+                .unwrap()
+                .parse::<std::net::Ipv4Addr>()
+                .is_ok()
+        );
+        assert!(!row["name"].as_str().unwrap().is_empty());
+    }
+}
+fn open_or_notify(version: &str) -> Result<Option<std::os::windows::io::OwnedHandle>> {
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use windows_sys::Win32::{
         Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
-        System::Threading::{CreateEventW, SetEvent, WaitForSingleObject},
+        System::Threading::{CreateEventW, SetEvent},
     };
-    let name = "Local\\V2PathRustOpen\0".encode_utf16().collect::<Vec<_>>();
+    // Per-session, per-version, independent of the extraction directory.
+    let name = format!("Local\\V2PathRustOpen-{version}\0")
+        .encode_utf16()
+        .collect::<Vec<_>>();
     // SAFETY: null-terminated name and default security. Own the returned handle once.
     let event = unsafe {
         let h = CreateEventW(std::ptr::null(), 0, 0, name.as_ptr());
@@ -15,10 +112,40 @@ pub fn instance(ui: &Desktop) -> Result<Option<slint::Timer>> {
         let existing = GetLastError() == ERROR_ALREADY_EXISTS;
         let owned = OwnedHandle::from_raw_handle(h);
         if existing {
-            SetEvent(h);
+            if SetEvent(h) == 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
             return Ok(None);
         }
         owned
+    };
+    Ok(Some(event))
+}
+
+#[test]
+fn same_version_signals_only_its_own_window() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+    let version = format!("test-{}", std::process::id());
+    let first = open_or_notify(&version).unwrap().unwrap();
+    let other = open_or_notify(&format!("{version}-media.1"))
+        .unwrap()
+        .unwrap();
+    assert!(open_or_notify(&version).unwrap().is_none());
+    // SAFETY: both owned event handles are still live.
+    unsafe {
+        assert_eq!(WaitForSingleObject(first.as_raw_handle(), 0), 0);
+        assert_eq!(WaitForSingleObject(other.as_raw_handle(), 0), 258);
+    }
+    drop(first);
+    assert!(open_or_notify(&version).unwrap().is_some());
+}
+
+pub fn instance(ui: &Desktop) -> Result<Option<slint::Timer>> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+    let Some(event) = open_or_notify(env!("CARGO_PKG_VERSION"))? else {
+        return Ok(None);
     };
     let timer = slint::Timer::default();
     let weak = ui.as_weak();
@@ -53,7 +180,7 @@ pub fn tray(ui: &Desktop) -> Result<tray_icon::TrayIcon> {
         Some((32, 32)),
     )?;
     let tray = TrayIconBuilder::new()
-        .with_tooltip("V2Path 4.0.1")
+        .with_tooltip(concat!("V2Path ", env!("CARGO_PKG_VERSION")))
         .with_menu(Box::new(menu))
         .with_icon(icon)
         .build()?;
